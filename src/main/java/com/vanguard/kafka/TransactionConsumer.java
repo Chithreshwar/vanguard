@@ -1,0 +1,17 @@
+package com.vanguard.kafka;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.stereotype.Service;
+
+@Service
+public class TransactionConsumer {
+
+    private static final Logger log = LoggerFactory.getLogger(TransactionConsumer.class);
+
+    @KafkaListener(topics = "transactions.raw", groupId = "vanguard-local")
+    public void consume(String message) {
+        log.info(">>> CONSUMED: {}", message);
+    }
+}
