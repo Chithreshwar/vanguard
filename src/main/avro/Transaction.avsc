@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "Transaction",
+  "namespace": "com.vanguard.avro",
+  "fields": [
+    { "name": "txnId", "type": "string" },
+    { "name": "userId", "type": "string" },
+    { "name": "amount", "type": "double" },
+    { "name": "currency", "type": "string", "default": "USD" },
+    { "name": "timestamp", "type": { "type": "long", "logicalType": "timestamp-millis" } }
+  ]
+}
