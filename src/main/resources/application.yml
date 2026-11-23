@@ -18,6 +18,10 @@ spring:
       value-deserializer: io.confluent.kafka.serializers.KafkaAvroDeserializer
       properties:
         specific.avro.reader: true
+    streams:
+      application-id: vanguard-streams
+      properties:
+        schema.registry.url: http://localhost:8081
 
 management:
   endpoints:
