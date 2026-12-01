@@ -1,279 +1,215 @@
 # CLAUDE.md — Vanguard
 
-> Project-context file for Claude Code. Read this fully at the start of every session
-> before proposing any plan, writing any code, or renumbering anything.
-> Last updated: 10 Aug 2026.
+> Project-context file for Claude Code. Read this at the start of every session.
+> Last updated: 26 Nov 2026.
 
 ---
 
-## 0. Read this first — non-negotiable rules
+## 0. Current mode — wrap-up for resume
 
-1. **The 11-phase roadmap in §5 is canonical.** Do not renumber, merge, collapse, or
-   re-scope phases. If you think a phase is wrong, say so explicitly as a *proposal*
-   and wait for a decision. Never silently rewrite the plan.
-2. **Teach why before how.** Conceptual model first, code second. Every step starts
-   with an explanation of what the concept is and why it exists, then the code.
-3. **Small verifiable steps.** One logical chunk per message. After each chunk, stop
-   and wait for me to paste real terminal output (compile result, logs, curl response)
-   before continuing. No "looks good, trust me."
-4. **Ask "ready to move on?"** before every new step so I can raise doubts about the
-   current or previous one.
-5. **State phase progress in every response**, e.g. `Phase 4 — step 5 of 6`.
-6. **Do not batch the whole remaining project into one plan document.** I am learning
-   this stack, not shipping it against a deadline.
-7. **Do not run the app before a topology exists** for the phase in question.
-8. **Do not open or assume Cursor.** IntelliJ IDEA Community is the primary IDE.
-   Never run IntelliJ and Cursor simultaneously.
+The project is in **wrap-up mode**. The goal is no longer to learn every concept step by
+step. The goal is to get a **working end-to-end flow** that I can demo and put on my resume.
+Development was sped up with Claude's help, and the code base is ahead of the original
+step-by-step plan.
 
-### Message format I expect for a build step
+**Plans may change suddenly.** When I change direction, follow the new direction. Don't
+argue for the old plan. Point out a real risk (data loss, broken build, wrong results)
+once, briefly, then do what I asked.
 
-1. Why-explanation (concept before code)
-2. Ready-to-paste code / IntelliJ prompt
-3. Verification command (exact, PowerShell-correct)
-4. Explicit "do not do X" guardrails for this step
+### Working rules
 
-### End of every phase
-
-I commit and push. You then produce an **Interview Prep Card** covering:
-what we built · core concepts · decisions made and the tradeoffs · likely interview
-questions with model answers · sharp edges and gotchas.
+1. **Bias to action.** If a task is clear, do it. Ask only when a decision is genuinely
+   mine (scope, deleting data I haven't approved, pushing to git).
+2. **Short explanations.** One or two lines of *why* is enough. Skip the long concept
+   lessons unless I ask for them.
+3. **Verify with real output.** Prefer running a command (`scripts/verify.ps1`,
+   `curl.exe`, `docker compose ps`) and reading the result over saying "should work".
+   When I run the app myself, ask for the relevant log lines rather than guessing.
+4. **Phases are a menu, not a contract.** The numbers in §5 stay fixed so "Phase 5" always
+   means Redis, but phases 6–11 are optional. I may skip, reorder or drop any of them.
+   Don't start one unless I ask.
+5. **Commit and push only when I ask.**
+6. **IntelliJ IDEA Community is the IDE.** Don't open or assume Cursor.
+7. **Resume material on request.** When I ask, produce an Interview Prep Card (what was
+   built · core concepts · decisions and tradeoffs · likely questions with model answers ·
+   gotchas) or resume bullet points. Be honest that the project was built with AI
+   assistance. The bullets should describe what the system does and the decisions behind
+   it, and I must be able to explain every one of them.
 
 ---
 
 ## 1. What Vanguard is
 
-A **real-time feature engineering system for ML inference**. Portfolio project
-targeting SDE2 level, with a second goal of genuinely learning
-Java / Spring Boot / Kafka concepts through incremental construction.
+A **real-time feature engineering system for ML inference**.
 
-Ingests payment/user/order events through Kafka → computes windowed aggregations and
-statistical features via Kafka Streams → serves features from Redis at sub-10ms →
-persists historical features to S3/Parquet for batch training → observable via
-Prometheus and Grafana.
+Payment events come in over REST → Kafka (`transactions.raw`, Avro + Schema Registry) →
+Kafka Streams computes per-user windowed features (1m / 5m / 1h) → `transactions.features`
+→ `FeatureWriter` writes them into Redis → `GET /api/features/{userId}` serves them with a
+sub-10ms target. Micrometer exposes metrics at `/actuator/prometheus`.
 
-**Target SLO:** under 50ms end-to-end inference.
+**Target SLO:** under 10ms p99 for a feature read from Redis.
 
 ---
 
-## 2. Tech stack (confirmed — do not substitute without asking)
+## 2. Tech stack
 
-| Layer | Choice |
-|---|---|
-| Language | Java 21 |
-| Framework | Spring Boot 3.2.5 |
-| Build | Maven |
-| Stream processing | Apache Kafka 7.6 + Kafka Streams |
-| Kafka hosting | Local Kafka in KRaft mode (dev); AWS MSK (stretch) |
-| Serialization | Apache Avro + Confluent Schema Registry |
-| Online store | **Redis** (sub-10ms feature reads) |
-| Offline store | AWS S3 + Apache Parquet (LocalStack locally) |
-| Metadata DB | PostgreSQL (feature registry, consistency log) |
-| Model inference | AWS SageMaker, or Ollama locally for zero cost |
-| Cold start | AWS Lambda (backfill Redis from S3) |
-| Observability | Micrometer + Prometheus + Grafana |
-| Testing | JUnit 5, Mockito, Testcontainers, TopologyTestDriver |
-| Load testing | JMeter |
-| Deployment | Docker Compose (local), EKS manifest (stretch) |
+| Layer | Choice | Status |
+|---|---|---|
+| Language / framework | Java 21, Spring Boot 3.2.5, Maven | in use |
+| Streaming | Kafka (Confluent cp-kafka 7.6.0, KRaft) + Kafka Streams | in use |
+| Serialization | Avro + Confluent Schema Registry 7.6.0 | in use |
+| Online store | Redis 7.2 (Lettuce, pooled) | in use |
+| Metrics | Micrometer + Prometheus registry | endpoint exposed, no Prometheus/Grafana containers yet |
+| Testing | JUnit 5, kafka-streams-test-utils, Testcontainers (deps present) | minimal |
+| Offline store | S3 + Parquet via LocalStack | not started (optional) |
+| Metadata DB | PostgreSQL | not started (optional) |
+| Model inference | SageMaker or Ollama | not started (optional) |
 
-### Explicitly NOT in scope
-
-- ❌ Apache Flink — Kafka Streams is sufficient and simpler
-- ❌ DynamoDB — Redis is faster for the <10ms SLO
-- ❌ Frontend dashboard — this is a pure backend signal
-- ❌ Real-time model training — serving only
-- ❌ Apache Spark — overkill
+Out of scope: Flink, Spark, DynamoDB, frontend UI, real-time model training.
 
 ---
 
-## 3. Environment (verified working)
+## 3. Environment
 
-- **OS:** Windows 11, PowerShell
-- **Project path:** `E:\SDE2 projects\vanguard`
-- **Java:** 21.0.10 LTS
-- **Maven:** 3.9.12, local repo relocated to `E:\Maven\repository` via `settings.xml`
-- **Docker:** v29.2.1, data relocated to `E:\Docker\wsl\data\`
-- **IDE:** IntelliJ IDEA Community
-- **Git:** https://github.com/Chithreshwar/vanguard — branch `main`
+- **OS:** Windows 11, PowerShell. **Project path:** `E:\SDE2 projects\vanguard`
+- **Java** 21.0.10 · **Maven** 3.9.12 (local repo `E:\Maven\repository` via `settings.xml`)
+- **Docker** 29.9.2, data at `E:\Docker\wsl\data\`
+- **Git:** https://github.com/Chithreshwar/vanguard, branch `main`
 
-### Running containers
+### Containers required to run the app (`docker-compose.yml`)
 
-- `vanguard-kafka` (Confluent cp-kafka 7.6.0) — ports 9092 (host) + 29092 (internal), KRaft, dual-listener
-- `vanguard-schema-registry` (Confluent cp-schema-registry 7.6.0) — port 8081
+| Container | Ports | Needed for |
+|---|---|---|
+| `vanguard-kafka` | 9092 host · 29092 internal · 9093 KRaft controller | producer, Streams, feature writer |
+| `vanguard-schema-registry` | 8081 | every Avro serialize/deserialize |
+| `vanguard-redis` | 6379 | online feature store |
 
-### Topics
+Nothing else is needed to start the app. Start the containers first, wait until all three
+are healthy, then start the app.
 
-`transactions.raw` (1 partition — see debt register), `_schemas`, `__consumer_offsets`
+### Topics (created by `KafkaTopicsConfig` on app start)
+
+- `transactions.raw` — 3 partitions, **keyed by `userId`**
+- `transactions.features` — 3 partitions
+- `transactions.dlq` — 1 partition, poison records
+- Plus Streams-internal changelog topics for the `vanguard-features-{1m,5m,1h}` stores
 
 ### Consumer groups
 
-- `vanguard-local` — the stateless `@KafkaListener` debug tap
-- `vanguard-streams` — the Kafka Streams application (`application-id: vanguard-streams`)
+- `vanguard-streams` — the Kafka Streams app (`application-id`)
+- `vanguard-feature-writer` — `FeatureWriter`, which reads `transactions.features` and writes Redis
+- `vanguard-debug-tap` — `TransactionConsumer`, **off by default**
+  (`vanguard.debug-tap.enabled=true` turns it on)
 
-These are **two independent consumer groups**. Each receives its own full copy of every
-message on `transactions.raw`. Preserve this mental model in explanations.
+Each group gets its own full copy of the topic it reads.
 
-### Commands (PowerShell-correct)
+### Scripts
+
+| Script | What it does |
+|---|---|
+| `scripts\reset-stack.ps1 [-Force]` | **Destructive.** `docker compose down -v`, deletes `target\kafka-streams`, brings the stack back up, waits for Schema Registry |
+| `scripts\verify.ps1` | Unattended end-to-end check: containers up → build → start app → seed → read features → metrics → stop. Results go to `.\logs\` (gitignored) |
+| `scripts\seed.ps1` | Posts sample transactions |
+| `scripts\load-test.ps1` | Simple load generator against the API |
+
+### Commands
 
 ```powershell
-mvn clean compile                 # dev loop — clean install is overkill
+docker compose up -d ; docker compose ps
+mvn clean compile
+mvn spring-boot:run
 curl.exe -X POST http://localhost:8080/api/transactions -H "Content-Type: application/json" -d '{...}'
-docker compose up -d
-docker compose ps
+curl.exe http://localhost:8080/api/features/<userId>
+curl.exe http://localhost:8080/actuator/health
 ```
 
 ---
 
-## 4. Environment gotchas — already solved, do not re-litigate
+## 4. Environment gotchas — already solved
 
-- **PowerShell:** use `curl.exe` explicitly. Bare `curl` aliases `Invoke-WebRequest`.
-- **PowerShell:** Maven `-Dkey=value` args containing commas must be double-quoted.
-- **PowerShell:** `Invoke-RestMethod` hides response bodies on error — wrap in
-  try/catch and read `$_.ErrorDetails.Message`.
-- **Schema Registry cannot reach Kafka via `localhost`.** The dual-listener setup is
-  required: `PLAINTEXT` on 9092 for the host, `PLAINTEXT_INTERNAL` on
-  `vanguard-kafka:29092` for container-to-container.
-- **Avro logical types** must be nested inside the `type` object, not siblings of it.
-- **Docker Desktop:** `docker-desktop-data` distro no longer exists in recent
-  versions — relocate via the GUI's "Disk image location" setting, not WSL export.
-- **IntelliJ** must be pointed at the moved Maven repo via `settings.xml`.
+- PowerShell: use `curl.exe`. Bare `curl` is an alias for `Invoke-WebRequest`.
+- PowerShell: quote Maven `-Dkey=value` arguments that contain commas.
+- PowerShell: `Invoke-RestMethod` hides error bodies. Read `$_.ErrorDetails.Message` in a catch block.
+- Schema Registry reaches Kafka at `vanguard-kafka:29092`, not `localhost`, so Kafka needs both listeners.
+- Avro logical types go *inside* the `type` object.
+- Containers have no restart policy. After a Docker Desktop restart or reboot they show
+  `Exited (137)`. Run `docker compose up -d` again.
+- If topic keying or partitioning changes, old data gives silently wrong aggregates.
+  Run `reset-stack.ps1` rather than migrating.
 
 ---
 
-## 5. Canonical roadmap — 11 phases
+## 5. Roadmap
 
-**These numbers are fixed. "Phase 5" always means Redis.**
+Phase numbers are fixed for reference. **Phases 6–11 are optional.**
 
 | # | Phase | Status |
 |---|---|---|
-| 1 | Spring Boot skeleton + actuator health endpoint | ✅ shipped — `dd709f7` |
-| 2 | Kafka in Docker (KRaft) + produce/consume round-trip | ✅ shipped — `6b6c909` |
-| 3 | Avro + Confluent Schema Registry | ✅ shipped — `a713cfa` |
-| 4 | **Kafka Streams windowed aggregations** | 🔄 in progress — step 4 of 6, uncommitted |
-| 5 | Redis online store + sub-10ms feature reads | ⬜ |
-| 6 | S3 + Parquet offline store (LocalStack) | ⬜ |
-| 7 | PostgreSQL feature registry + ConsistencyChecker | ⬜ |
-| 8 | Count-Min Sketch drift detection | ⬜ |
-| 9 | Model serving + A/B canary routing | ⬜ |
-| 10 | Prometheus + Grafana observability | ⬜ |
-| 11 | Testing & load testing | ⬜ |
+| 1 | Spring Boot skeleton + actuator | ✅ `dd709f7` |
+| 2 | Kafka (KRaft) + produce/consume | ✅ `6b6c909` |
+| 3 | Avro + Schema Registry | ✅ `a713cfa` |
+| 4 | Kafka Streams windowed aggregations | 🟡 verified live end to end on 1 Dec 2026 (Postman + `seed.ps1`), uncommitted |
+| 5 | Redis online store + feature read API | 🟡 verified live end to end on 1 Dec 2026, uncommitted. Read latency (525 reads, local Docker): server-side p99 ≤ 3.5ms, client-observed p99 7.98ms |
+| 6 | S3 + Parquet offline store (LocalStack) | ⬜ optional |
+| 7 | PostgreSQL feature registry + ConsistencyChecker | ⬜ optional |
+| 8 | Count-Min Sketch drift detection | ⬜ optional. The most distinctive item if time allows |
+| 9 | Model serving + canary routing | ⬜ optional |
+| 10 | Prometheus + Grafana dashboards | ⬜ optional. Metrics endpoint already exists |
+| 11 | Testing & load testing | ⬜ partial. A context test that needs no broker exists. No TopologyTestDriver tests yet |
 
-### Phase detail
+### Features computed (per user, per window 1m / 5m / 1h, tumbling, 30s grace)
 
-**Phase 4 — Kafka Streams windowed aggregations.** Topology reads `transactions.raw`,
-computes per-`userId` windowed count / sum / avg of `amount` over tumbling and sliding
-windows (1m, 5m, 1h), outputs to `transactions.features`. Introduces state stores
-(RocksDB) and changelog topics.
-*Concepts:* KStream vs KTable vs GlobalKTable · tumbling vs hopping vs sliding windows ·
-state stores · RocksDB · changelog topics · exactly-once semantics · stream-table duality.
+`txnCount`, `amountSum`, `amountAvg`, `amountMax`, `amountMin`, `distinctCurrencies`,
+`lastTxnAt`, `windowStart`/`windowEnd`, `computedAt`. Defined in `UserFeatures.avsc` and
+accumulated with the `FeatureAccumulator.avsc` record.
 
-**Phase 5 — Redis online store.** Redis container. `FeatureWriter` consumes
-`transactions.features` and writes feature vectors via `HSET`. `GET /api/features/{userId}`
-reads from Redis. Measure and prove p99 sub-10ms.
-*Concepts:* Redis data types · connection pooling · latency profiling · online vs offline stores.
-
-**Phase 6 — S3 + Parquet offline store.** LocalStack. Consumer batches features and
-writes hourly Parquet to S3. Verify with `aws s3 ls`.
-*Concepts:* columnar vs row formats · partitioning by date/hour · schema-on-read ·
-training backfill and point-in-time correctness.
-
-**Phase 7 — Postgres feature registry.** Tables `feature_definitions`
-(name, type, owner, version) and `consistency_log` (timestamp, feature, online_value,
-offline_value, divergence). Service periodically compares Redis vs S3 and logs divergence.
-*Concepts:* feature registries in production ML · why online/offline diverge.
-
-**Phase 8 — Count-Min Sketch drift detection.** 4 hash functions × 2000 buckets ≈ 32KB.
-In-stream approximate frequency distribution, compared against a 7-day rolling baseline
-via KL-divergence. Threshold breach → drift alert.
-*Concepts:* probabilistic data structures · why approximate is acceptable · KL-divergence ·
-model drift · retraining triggers.
-
-**Phase 9 — Model serving + canary routing.** `ModelRouter` loads stable + canary
-versions. `POST /api/inference` returns a prediction. `canary-percentage` config drives
-traffic split. `model_version` as a Prometheus label.
-*Concepts:* A/B testing in ML · canary vs blue/green · traffic shaping.
-
-**Phase 10 — Prometheus + Grafana.** Micrometer auto-export plus custom
-`inference_duration` histogram, `feature_freshness` gauge, `drift_score` gauge.
-Dashboard JSON checked into the repo.
-*Concepts:* push vs pull · histograms vs counters vs gauges · p50/p95/p99 · SLO dashboards.
-
-**Phase 11 — Testing & load testing.** JUnit 5 + Mockito, Testcontainers integration
-tests, `TopologyTestDriver` for Streams, JMH microbenchmarks, JMeter load scenarios.
-*Concepts:* test pyramid · microbenchmarking pitfalls · async-profiler and flame graphs.
-
-> **Standing exception:** `TopologyTestDriver` tests may be written alongside Phase 4
-> aggregations rather than deferred to Phase 11, because they are the only sane way to
-> prove windowing correctness. Everything else in Phase 11 stays in Phase 11.
+Not built: seconds since the previous transaction, current amount vs. rolling mean.
 
 ---
 
-## 6. Current position — Phase 4, step 4 of 6
+## 6. Current position
 
-### Done
-
-- `kafka-streams` and `kafka-streams-avro-serde:7.6.0` added to `pom.xml`
-- `KafkaStreamsConfig.java` created with `@EnableKafkaStreams`
-- `streams:` block added to `application.yml` with `application-id: vanguard-streams`
-- `TransactionTopology.java` created — `SpecificAvroSerde`-backed `KStream` reading
-  `transactions.raw` with a `peek` logger. Verified live with a POST.
-- Compiles clean. **Uncommitted in the working tree.**
-
-### Next step (step 5)
-
-Windowed count aggregation: `groupBy(userId)` → `windowedBy(...)` → `count(Materialized...)`.
-One aggregation first, verified, before expanding the feature catalogue.
-
-### Then (step 6)
-
-Final verification + Phase 4 Interview Prep Card.
-
-### Full Phase 4 feature catalogue — build incrementally, not all at once
-
-- transaction count per user over 1m / 5m / 1h windows ← **start here**
-- sum, mean, max amount per user per window
-- seconds since previous transaction (needs a key-value store of last-seen timestamp)
-- current amount as a ratio of the user's rolling mean (velocity signal)
-- distinct currency count in the last hour
+- All Phase 4 and Phase 5 code is in the working tree and **not committed** yet.
+- End-to-end flow and the latency measurement were both verified on 1 Dec 2026.
+- **Next:** commit and push, then decide whether any optional phase is worth adding for
+  the resume.
 
 ---
 
-## 7. Debt register — found by code audit, not yet fixed
+## 7. Debt register
 
-Address in this order. Do not build windowed features on top of items 1–2.
+Every item from the original audit has been addressed in code. None has been checked
+against a live stack yet.
 
-| # | Where | Issue | Severity |
-|---|---|---|---|
-| 1 | `TransactionTopology.java:23` | Schema Registry URL hardcoded as a string literal. It already exists in `application.yml` twice — bind it from config. Blocks every environment that isn't this laptop. | HIGH |
-| 2 | topology-wide | No `TimestampExtractor`. Streams uses the Kafka record timestamp and ignores the Avro `timestamp` field, so late or replayed events land in the wrong window — silently. Every windowed feature built on top inherits the bug. | HIGH |
-| 3 | topology-wide | No deserialization exception handler and no dead-letter path. One malformed record kills the stream thread. | HIGH |
-| 4 | topics | Auto-created with 1 partition, capping the app at a single stream task forever. Declare `NewTopic` beans; partition deliberately and key by `userId` so per-user aggregates co-partition. | MEDIUM |
-| 5 | `TransactionController.java:28` | Untyped `Map` body with unchecked casts. `((Number) body.get("amount")).doubleValue()` throws NPE on a missing field and CCE on a string, both surfacing as a bare 500. No validation. | MEDIUM |
-| 6 | `TransactionProducer.java:22` | Fire-and-forget send — the API returns `{"status":"sent"}` before the broker acknowledges, so a failed publish looks like success. | MEDIUM |
-| 7 | `VanguardApplicationTests.java` | Only test is `contextLoads()`, and it needs a live broker + Schema Registry, so it cannot run in CI. | MEDIUM |
-| 8 | `TransactionConsumer.java:14` | Reads the same topic the topology now reads. Harmless, but it is Phase 2 scaffolding — keep it deliberately as a debug tap or delete it. | LOW |
-| 9 | `KafkaStreamsConfig.java:9` | Comment says "Topology will be added later." It has been added. | LOW |
+| # | Issue | Fix |
+|---|---|---|
+| 1 | Hardcoded Schema Registry URL | Read from `vanguard.schema-registry-url` |
+| 2 | No timestamp extractor | `TransactionTimestampExtractor` uses the Avro event time |
+| 3 | No poison-record handling | `DlqDeserializationExceptionHandler` → `transactions.dlq`, plus a `REPLACE_THREAD` uncaught-exception handler |
+| 4 | Single-partition auto-created topic | `NewTopic` beans with 3 partitions, keyed by `userId` |
+| 5 | Untyped `Map` request body | `TransactionRequest` with validation + `GlobalExceptionHandler` |
+| 6 | Fire-and-forget producer | `send` returns a future that completes on the broker ack (`acks=all`, idempotent) |
+| 7 | `contextLoads` needs a live stack | Listeners and Streams auto-start disabled in the test |
+| 8 | Duplicate consumer on the raw topic | Kept as an opt-in debug tap |
+| 9 | Stale comment | Fixed |
 
----
-
-## 8. Architectural decisions already made — do not re-open unprompted
-
-- **Redis is the online store, not Kafka Streams Interactive Queries.** Interactive
-  Queries is a legitimate alternative and worth discussing as an interview talking
-  point, but Phase 5 exists to demonstrate an online feature store. Do not replace it.
-- **Output topic is `transactions.features`.** If a separate `UserFeatures` Avro record
-  on a `features.user` topic is proposed instead, raise it as a naming decision — do
-  not just rename.
-- **Model serving is Phase 9 and is not optional.** SageMaker or Ollama, not in-process
-  ONNX, unless explicitly renegotiated.
-- **Count-Min Sketch drift detection (Phase 8) is the most distinctive part of this
-  portfolio.** It is not scope to be trimmed.
+Known gaps: no `TopologyTestDriver` tests. `DlqDeserializationExceptionHandler` registers
+every instance under the same producer `client.id`, so startup logs a harmless
+`InstanceAlreadyExistsException` (JMX). With only 3 users, all keys hash to one partition,
+so only one Streams task does any work.
 
 ---
 
-## 9. Definition of done for a phase
+## 8. Architectural decisions (interview talking points)
 
-- Code compiles (`mvn clean compile`)
-- Behaviour verified with real output pasted into the session
-- Committed and pushed to `main`
-- Interview Prep Card produced
-- `CLAUDE.md` §5 status table and §6 current position updated
+- **Redis over Kafka Streams Interactive Queries** for serving. Online stores decouple
+  serving from stream-processing restarts and rebalances. Interactive Queries is the
+  alternative worth mentioning.
+- **`groupByKey`, not `groupBy`.** The producer keys by `userId`, so there's no repartition
+  topic. The tradeoff: a hot user becomes a hot partition.
+- **Tumbling windows.** They keep state small. The tradeoff is the count resetting at each
+  window boundary. Hopping windows would smooth that but multiply state.
+- **At-least-once, not exactly-once.** The Redis `HSET` write is idempotent, so
+  exactly-once isn't needed and its latency cost is avoided.
+- **Event time from the Avro payload**, so late or replayed events land in the right window.
+- **Output topic is `transactions.features`.**

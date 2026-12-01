@@ -1,0 +1,20 @@
+{
+  "type": "record",
+  "name": "UserFeatures",
+  "namespace": "com.vanguard.avro",
+  "doc": "One user's aggregated features for one closed-or-open time window. Published to transactions.features.",
+  "fields": [
+    { "name": "userId",             "type": "string" },
+    { "name": "window",             "type": "string", "doc": "Window label: 1m, 5m or 1h" },
+    { "name": "windowStart",        "type": { "type": "long", "logicalType": "timestamp-millis" } },
+    { "name": "windowEnd",          "type": { "type": "long", "logicalType": "timestamp-millis" } },
+    { "name": "txnCount",           "type": "long" },
+    { "name": "amountSum",          "type": "double" },
+    { "name": "amountAvg",          "type": "double" },
+    { "name": "amountMax",          "type": "double" },
+    { "name": "amountMin",          "type": "double" },
+    { "name": "distinctCurrencies", "type": "int" },
+    { "name": "lastTxnAt",          "type": ["null", { "type": "long", "logicalType": "timestamp-millis" }], "default": null },
+    { "name": "computedAt",         "type": { "type": "long", "logicalType": "timestamp-millis" } }
+  ]
+}

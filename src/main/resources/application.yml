@@ -1,16 +1,46 @@
 server:
   port: 8080
 
+# Single source of truth for anything referenced from more than one place.
+vanguard:
+  schema-registry-url: http://localhost:8081
+  topics:
+    raw: transactions.raw
+    features: transactions.features
+    dlq: transactions.dlq
+  features:
+    grace-seconds: 30
+    redis-key-prefix: "features:user:"
+    ttl-hours: 25
+
 spring:
   application:
     name: vanguard
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      timeout: 2s
+      lettuce:
+        pool:
+          enabled: true
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+
   kafka:
     bootstrap-servers: localhost:9092
     properties:
-      schema.registry.url: http://localhost:8081
+      schema.registry.url: ${vanguard.schema-registry-url}
+
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+
     consumer:
       group-id: vanguard-local
       auto-offset-reset: earliest
@@ -18,10 +48,25 @@ spring:
       value-deserializer: io.confluent.kafka.serializers.KafkaAvroDeserializer
       properties:
         specific.avro.reader: true
+
     streams:
       application-id: vanguard-streams
       properties:
-        schema.registry.url: http://localhost:8081
+        schema.registry.url: ${vanguard.schema-registry-url}
+        # Poison records go to a dead-letter topic instead of killing the stream thread.
+        default.deserialization.exception.handler: com.vanguard.streams.DlqDeserializationExceptionHandler
+        vanguard.dlq.topic: ${vanguard.topics.dlq}
+        # Single-broker dev cluster: internal changelog/repartition topics cannot be replicated.
+        replication.factor: 1
+        # Emit feature updates promptly rather than batching them in the record cache.
+        # In production this would be non-zero to cut downstream write volume.
+        statestore.cache.max.bytes: 0
+        commit.interval.ms: 1000
+        num.stream.threads: 2
+        # The Redis sink is idempotent (HSET overwrite), so at-least-once is sufficient
+        # and avoids the latency cost of transactions. Flip to exactly_once_v2 to demo EOS.
+        processing.guarantee: at_least_once
+        state.dir: ./target/kafka-streams
 
 management:
   endpoints:
@@ -31,3 +76,16 @@ management:
   endpoint:
     health:
       show-details: always
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        "[vanguard.feature.read]": true
+      slo:
+        "[vanguard.feature.read]": 1ms,5ms,10ms,25ms,50ms
+
+logging:
+  level:
+    com.vanguard: INFO
+    org.apache.kafka.streams: INFO

@@ -1,0 +1,14 @@
+{
+  "type": "record",
+  "name": "FeatureAccumulator",
+  "namespace": "com.vanguard.avro",
+  "doc": "Intermediate accumulator held in the windowed state store. Internal to the topology; never served to callers.",
+  "fields": [
+    { "name": "count",      "type": "long",   "default": 0 },
+    { "name": "sum",        "type": "double", "default": 0.0 },
+    { "name": "max",        "type": ["null", "double"], "default": null },
+    { "name": "min",        "type": ["null", "double"], "default": null },
+    { "name": "currencies", "type": { "type": "array", "items": "string" }, "default": [] },
+    { "name": "lastTxnAt",  "type": ["null", { "type": "long", "logicalType": "timestamp-millis" }], "default": null }
+  ]
+}
